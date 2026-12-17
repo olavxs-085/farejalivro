@@ -95,6 +95,45 @@ async function renderStatus() {
 // ---------- Busca ----------
 let searchState = null;
 
+// ---------- Cãopítulo farejando ----------
+const reduzMovimento = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const dog = {
+  el: () => $("#heroDog"),
+  set(state) {
+    const d = this.el();
+    if (d) d.dataset.state = state;
+  },
+  // dois "au": boca abre, risquinhos saem, boca fecha
+  async latir(comSom) {
+    const d = this.el();
+    if (!d) return;
+    d.dataset.state = "bark";
+    if (comSom) {
+      try {
+        const a = new Audio("sounds/latido.mp3");
+        a.volume = 0.6;
+        a.play().catch(() => {});
+      } catch (e) {}
+    }
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (const t of [0, 1]) {
+      d.classList.add("open");
+      if (!reduzMovimento()) {
+        d.classList.remove("burst");
+        void d.offsetWidth; // reinicia a animação dos risquinhos
+        d.classList.add("burst");
+      }
+      await wait(200);
+      d.classList.remove("open");
+      await wait(t ? 380 : 150);
+    }
+    d.classList.remove("burst");
+    d.dataset.state = "idle";
+  },
+};
+
+const MIN_FAREJO = 5000; // a barrinha dura pelo menos 5 segundos
+
 $("#formSearch").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const title = $("#fTitle").value.trim();
@@ -105,37 +144,95 @@ $("#formSearch").addEventListener("submit", async (ev) => {
   const active = stores.filter((s) => s.enabled !== false);
   searchState = { title, author, target, stores: {}, selected: new Map() };
   updateCount();
-  $("#btnSearch").disabled = true;
   const card = $("#resultsCard");
   card.hidden = false;
   $("#resultsTitle").textContent = `Resultados para “${title}”`;
   const box = $("#results");
   box.textContent = "";
-  card.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   if (!active.length) {
     box.append(h("p", { class: "msg err" }, "Nenhuma loja ligada. Ligue pelo menos uma na aba Lojas."));
-    $("#btnSearch").disabled = false;
     return;
   }
-  for (const st of active) {
-    box.append(
-      h("div", { class: "store-block", id: "sb-" + st.id },
-        h("div", { class: "store-head" }, h("strong", {}, st.name), h("span", { class: "pill" }, h("span", { class: "spin" }), "farejando…"))
-      )
-    );
-  }
-  await Promise.all(
-    active.map(async (st) => {
-      const res = await E.searchStore(st, title, author, parse);
-      searchState.stores[st.id] = res;
+  $("#btnSearch").disabled = true;
+
+  // barrinha + Cãopítulo farejando
+  const bar = $("#sniffBar"), fill = $("#sniffFill"), label = $("#sniffLabel");
+  bar.hidden = false;
+  bar.classList.remove("waiting");
+  fill.style.width = "0%";
+  label.textContent = "Farejando nas lojas…";
+  dog.set("sniff");
+
+  const t0 = performance.now();
+  const n = active.length;
+  const slot = Math.min(900, Math.max(450, MIN_FAREJO / (n + 1)));
+  const fila = []; // lojas que já responderam, esperando a vez de aparecer
+  const pendentes = new Set(active.map((s) => s.id));
+  let mostradas = 0;
+  let proxima = t0 + 700;
+  let fim;
+  const acabou = new Promise((r) => (fim = r));
+
+  const tick = () => {
+    const agora = performance.now();
+    // revela um bloco por vez, com um respiro entre eles
+    if (fila.length && agora >= proxima) {
+      const { st, res } = fila.shift();
+      const block = h("div", { class: "store-block chega", id: "sb-" + st.id });
+      box.append(block);
       renderStoreResults(st, res);
-    })
-  );
+      mostradas++;
+      proxima = agora + slot;
+    }
+    const tempo = Math.min(1, (agora - t0) / MIN_FAREJO);
+    const parte = mostradas / n;
+    const pct = mostradas === n ? tempo : Math.min(tempo, 0.92, 0.12 + parte * 0.8);
+    fill.style.width = (pct * 100).toFixed(1) + "%";
+    if (agora - t0 >= MIN_FAREJO && pendentes.size) {
+      const nomes = active.filter((s) => pendentes.has(s.id)).map((s) => s.name);
+      label.textContent = "Ainda farejando na " + nomes.slice(0, 2).join(" e na ") + (nomes.length > 2 ? " e em mais " + (nomes.length - 2) : "") + "…";
+      bar.classList.add("waiting");
+    } else if (!pendentes.size && fila.length) {
+      label.textContent = "Achei! Mostrando as lojas…";
+    }
+    if (mostradas === n && agora - t0 >= MIN_FAREJO) return fim();
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+
+  active.forEach(async (st) => {
+    let res;
+    try {
+      res = await E.searchStore(st, title, author, parse);
+    } catch (e) {
+      res = { storeId: st.id, storeName: st.name, ok: false, items: [], error: "Não consegui abrir o site da loja agora." };
+    }
+    searchState.stores[st.id] = res;
+    pendentes.delete(st.id);
+    fila.push({ st, res });
+  });
+
+  await acabou;
+  fill.style.width = "100%";
+  bar.classList.remove("waiting");
+  const achou = Object.values(searchState.stores).some((r) => r.ok);
+  label.textContent = achou ? "Pronto! Marque a edição que você quer acompanhar." : "Não achei esse livro nas lojas ligadas.";
+  if (globalThis.FarejaPromoUI) box.append(...globalThis.FarejaPromoUI.blocosDaBusca(title, author));
   $("#btnSearch").disabled = false;
+  // primeiro o Cãopítulo late (com ele à vista), depois desço até os resultados
+  if (achou) {
+    let comSom = false;
+    try {
+      comSom = !!(await globalThis.FarejaConfig.ler()).latido;
+    } catch (e) {}
+    dog.latir(comSom);
+  } else dog.set("idle");
+  setTimeout(() => card.scrollIntoView({ behavior: reduzMovimento() ? "auto" : "smooth", block: "start" }), achou ? 1100 : 300);
 });
 
 $("#btnCloseResults").addEventListener("click", closeResults);
 function closeResults() {
+  $("#sniffBar").hidden = true;
   $("#resultsCard").hidden = true;
   $("#results").textContent = "";
   searchState = null;
@@ -143,6 +240,7 @@ function closeResults() {
 }
 
 function renderStoreResults(store, res) {
+  if (searchState) searchState.stores[store.id] = res;
   const block = $("#sb-" + store.id);
   if (!block) return;
   block.textContent = "";
@@ -153,7 +251,7 @@ function renderStoreResults(store, res) {
   if (!res.ok) return;
 
   const top = res.items[0];
-  const autoPick = top && top.titleScore === 1 && top.authorMatch !== false && !top.ebook && top.price;
+  const autoPick = top && top.titleScore === 1 && top.authorMatch !== false && !top.ebook && !top.kit && top.price;
   const shown = res.items.slice(0, 5);
   const more = res.items.slice(5);
   const list = h("div", {});
@@ -176,8 +274,11 @@ function renderStoreResults(store, res) {
     row.append(
       cb,
       safeImg(it.img, "thumb-img"),
-      h("div", {}, h("div", { class: "t" }, it.title, it.ebook ? h("span", { class: "tag" }, "digital") : null), meta ? h("div", { class: "m" }, meta) : null),
-      h("div", { class: "p" }, it.price ? h("b", {}, brl(it.price)) : h("span", { class: "muted" }, "sem preço"), h("a", { href: it.url, target: "_blank" }, "ver na loja"))
+      h("div", {}, h("div", { class: "t" }, it.title, it.ebook ? h("span", { class: "tag" }, "digital") : null, it.kit ? h("span", { class: "tag kit" }, "kit/box") : null, it.used ? h("span", { class: "tag used" }, "usado") : null), meta ? h("div", { class: "m" }, meta) : null),
+      h("div", { class: "p" },
+        it.price ? h("b", {}, brl(it.price)) : h("span", { class: "muted" }, "sem preço"),
+        it.price && store.confirm ? h("span", { class: "pnote", title: "Nesta loja eu confiro o preço na página do livro antes de salvar." }, store.priceNote ? store.priceNote + " · confiro ao salvar" : "confiro ao salvar") : null,
+        h("a", { href: it.url, target: "_blank" }, "ver na loja"))
     );
     list.append(row);
     if (i === 0 && autoPick) toggle(true);
@@ -211,12 +312,32 @@ async function saveSelection() {
     book = { id: "b" + Date.now(), title, author, target, createdAt: E.today(), items: [] };
     books.unshift(book);
   } else if (target) book.target = target;
+  const btn = $("#btnSave");
+  btn.disabled = true;
+  const label = btn.textContent;
   for (const { store, it } of searchState.selected.values()) {
     if (book.items.some((x) => x.storeId === store.id && x.key === it.key)) continue;
-    const item = { storeId: store.id, storeName: store.name, key: it.key, url: it.url, title: it.title, img: it.img, extra: it.extra || "", history: [] };
-    if (it.price) E.recordPrice(item, it.price);
+    // a edição marcada vira a referência; o preço é o da oferta mais barata dessa edição na loja
+    const item = {
+      storeId: store.id, storeName: store.name, key: it.key, url: it.url, title: it.title, img: it.img, extra: it.extra || "",
+      history: [], track: "edicao", ref: E.makeRef(it),
+    };
+    btn.textContent = "Procurando a oferta mais barata na " + store.name + "…";
+    const res = searchState.stores[store.id];
+    const found = (res && res.all) || [it];
+    const r = await E.bestOffer(store, item, book, found, parse);
+    if (r.best) {
+      E.recordPrice(item, r.best.price);
+      item.offerUrl = r.best.url;
+      item.offerTitle = r.best.title;
+      item.offers = r.offers;
+      item.used = r.best.used ?? null;
+    } else if (r.suspect) item.suspect = r.suspect;
+    else if (r.unavailable) item.unavailable = E.today();
+    else item.lastError = E.today();
     book.items.push(item);
   }
+  btn.textContent = label;
   await E.saveBooks(books);
   closeResults();
   $("#formSearch").reset();
@@ -284,20 +405,26 @@ async function renderBooks() {
     const best = E.currentBest(b);
     const img = (b.items.find((i) => i.img) || {}).img;
     const table = h("table", { class: "items" });
-    const sorted = [...b.items].sort((x, y) => (x.lastPrice || 1e9) - (y.lastPrice || 1e9));
+    const sorted = [...b.items].sort((x, y) => (E.isOff(x) - E.isOff(y)) || (x.lastPrice || 1e9) - (y.lastPrice || 1e9));
     for (const it of sorted) {
       const failing = it.lastError && (!it.lastOk || it.lastError > it.lastOk);
+      const off = E.isOff(it);
+      const nome = it.offerTitle || it.title;
+      const ofertas = !off && it.offers > 1 ? h("span", { class: "offers", title: "Comparei " + it.offers + " ofertas desta edição na loja e fiquei com a mais barata." }, " · menor de " + it.offers + " ofertas") : null;
       table.append(
-        h("tr", { class: best && it === best ? "best" : null },
+        h("tr", { class: (best && it === best ? "best" : "") + (off ? " off" : "") || null },
           h("td", { class: "store" }, storeName[it.storeId] || it.storeName),
-          h("td", { class: "muted" }, it.title.length > 56 ? it.title.slice(0, 54) + "…" : it.title),
-          h("td", {}, failing ? h("span", { class: "pill err" }, "não li em " + fmtDay(it.lastError)) : it.lastOk ? h("span", { class: "muted" }, "conferido " + fmtDay(it.lastOk)) : ""),
-          h("td", { class: "price" }, h("a", { href: it.url, target: "_blank" }, brl(it.lastPrice))),
+          h("td", { class: "muted" }, nome.length > 56 ? nome.slice(0, 54) + "…" : nome, ofertas),
+          h("td", {}, it.suspect ? h("span", { class: "pill warn", title: "A loja mostrou " + brl(it.suspect.p) + ", bem abaixo do normal. Não avisei nem salvei esse valor até conferir de novo." }, "preço a confirmar")
+            : off ? h("span", { class: "pill off", title: "A loja não tem essa edição à venda (esgotada ou fora do site). Não uso preço de outro livro no lugar. Eu continuo procurando todo dia." }, "sem oferta desde " + fmtDay(it.unavailable))
+            : failing ? h("span", { class: "pill err" }, "não li em " + fmtDay(it.lastError)) : it.lastOk ? h("span", { class: "muted" }, "conferido " + fmtDay(it.lastOk)) : ""),
+          h("td", { class: "price" }, off ? h("span", { class: "muted", title: it.lastPrice ? "Último preço visto: " + brl(it.lastPrice) : "" }, "—") : [it.used ? h("span", { class: "tag used", title: "A oferta mais barata desta edição é de um exemplar usado." }, "usado") : null, h("a", { href: it.offerUrl || it.url, target: "_blank" }, brl(it.lastPrice))]),
           h("td", { class: "x" }, h("button", { class: "btn quiet danger", title: "Parar de monitorar nesta loja", "aria-label": "Parar de monitorar na " + (storeName[it.storeId] || it.storeName), onclick: () => removeItem(b.id, it) }, "✕"))
         )
       );
     }
     const hit = best && b.target && best.lastPrice <= b.target;
+    const promo = globalThis.FarejaPromoUI ? globalThis.FarejaPromoUI.promoDoLivro(b.id) : null;
     box.append(
       h("article", { class: "book", "data-book": b.id },
         safeImg(img, "cover"),
@@ -307,18 +434,20 @@ async function renderBooks() {
               h("h3", {}, b.title),
               b.author ? h("div", { class: "by" }, b.author) : null,
               h("div", { style: "margin-top:8px;display:flex;gap:6px;flex-wrap:wrap" },
-                b.target ? h("span", { class: "pill" + (hit ? " down" : "") }, hit ? "chegou no alvo de " + brl(b.target) : "alvo " + brl(b.target)) : null
+                b.target ? h("span", { class: "pill" + (hit ? " down" : "") }, hit ? "chegou no alvo de " + brl(b.target) : "alvo " + brl(b.target)) : null,
+                promo ? h("button", { class: "pill promo as-link", type: "button", title: "Ver a promoção", onclick: () => selectTab("tab-promo") }, "promoção hoje · " + brl(promo.preco) + " na " + promo.loja) : null
               )
             ),
             h("div", { class: "bestbox" },
               h("div", { class: "v" }, best ? brl(best.lastPrice) : "—"),
-              h("div", { class: "l" }, best ? "mais barato agora · " + (storeName[best.storeId] || best.storeName) : "ainda sem preço"),
+              h("div", { class: "l" }, best ? "mais barato agora · " + (storeName[best.storeId] || best.storeName) + (best.used ? " · usado" : "") : "ainda sem preço"),
               sparkline(b)
             )
           ),
           table,
           h("div", { class: "book-actions" },
             h("button", { class: "btn quiet", onclick: () => prefill(b) }, "+ procurar em mais lojas"),
+            ...(globalThis.FarejaPromoUI ? globalThis.FarejaPromoUI.botoesFora(b.title, b.author, "btn quiet") : []),
             h("button", { class: "btn quiet danger", onclick: () => removeBook(b) }, "remover livro")
           )
         )

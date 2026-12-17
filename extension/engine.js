@@ -18,6 +18,9 @@
   const STOP = new Set(["de", "da", "do", "das", "dos", "o", "a", "os", "as", "e", "em", "no", "na", "um", "uma", "the", "of", "and"]);
   const words = (s) => norm(s).split(" ").filter((w) => w.length > 1 && !STOP.has(w));
 
+  const KIT_RE = /\b(kit|box|caixa|colecao|serie completa|trilogia|saga completa|volumes? \d+ (a|e) \d+)\b/;
+  const isKit = (s) => KIT_RE.test(norm(s));
+
   function scoreItem(item, title, author) {
     const hay = " " + norm(item.title + " " + item.author + " " + item.text) + " ";
     const tw = words(title);
@@ -32,7 +35,64 @@
     const ebook = /\b(kindle|e ?book|ebook|audiolivro|audiobook)\b/.test(norm(item.title + " " + item.extra));
     let score = titleScore * (authorMatch === null ? 1 : 0.7) + (authorMatch ? 0.3 : 0);
     if (ebook) score -= 0.2;
-    return { score, titleScore, authorMatch, ebook };
+    // kit/box só sobe se a pessoa procurou um kit
+    const kit = isKit(item.title + " " + item.extra) && !isKit(title);
+    if (kit) score -= 0.25;
+    return { score, titleScore, authorMatch, ebook, kit };
+  }
+
+  // ---------- Mesma edição? ----------
+  // Palavras que aparecem em títulos de anúncio sem mudar o livro.
+  const GENERIC = new Set(("livro livros capa comum brochura flexivel edicao ed nova novo novos usado usados seminovo lacrado lacrada " +
+    "original originais frete gratis envio imediato full pronta entrega promocao oferta unidade exemplar autor autora editora " +
+    "portugues paperback edition book fisico impresso versao isbn vendido estoque").split(" "));
+  // Palavras que mudam a edição: se uma tem e a outra não, não é o mesmo livro.
+  const DISTINCT = new Set(("comemorativa especial luxo colecionador ilustrada ilustrado quadrinhos hq graphic novel manga box kit colecao " +
+    "trilogia bilingue ingles english espanhol adaptacao adaptado adaptada infantil juvenil resumo analise guia estudo estudos dura bolso " +
+    "pocket economica audiolivro audiobook ebook kindle digital slipcase volume vol tomo parte fac simile anotada").split(" "));
+  // números de volume/parte ("livro 1", "vol. 01"): direto do título, porque words() descarta 1 dígito
+  const nums = (t) => new Set(norm(t).split(" ").filter((w) => /^\d{1,3}$/.test(w)).map((w) => String(parseInt(w, 10))));
+
+  // Referência da edição que a pessoa marcou (guardada no item)
+  function makeRef(it) {
+    const extra = it.extra || "";
+    return {
+      title: it.title || "",
+      author: it.author || "",
+      // autor e editora do anúncio marcado (não a sinopse: palavras demais afrouxariam a regra)
+      text: ((it.author || "") + " " + extra).slice(0, 200),
+      ebook: /\b(kindle|e ?book|ebook|audiolivro|audiobook)\b/.test(norm((it.title || "") + " " + extra)),
+      kit: isKit((it.title || "") + " " + extra),
+    };
+  }
+
+  // cand: um resultado da busca. ref: a edição marcada. book: {title, author} que a pessoa digitou.
+  function sameEdition(cand, ref, book) {
+    if (!cand || !cand.title) return false;
+    const sc = scoreItem(cand, book.title, book.author);
+    if (sc.ebook !== !!ref.ebook || sc.kit !== !!ref.kit) return false;
+    // autor escrito no cartão e diferente do livro: é outro livro
+    if (book.author && cand.author && cand.author.trim()) {
+      const aw = words(book.author);
+      const last = aw[aw.length - 1];
+      if (last && !(" " + norm(cand.author) + " ").includes(" " + last + " ")) return false;
+    }
+    const C = words(cand.title), R = words(ref.title);
+    const Cs = new Set(C), Rs = new Set(R);
+    // palavras do título procurado que a edição marcada também tem
+    const T = words(book.title).filter((w) => Rs.has(w));
+    // todas as palavras do título procurado no anúncio (aceita 1 faltando em título longo)
+    const miss = T.filter((w) => !Cs.has(w)).length;
+    if (miss > (T.length >= 4 ? 1 : 0)) return false;
+    // número de volume/parte tem de ser o mesmo
+    const nc = nums(cand.title), nr = nums(ref.title);
+    if (nc.size !== nr.size || [...nc].some((n) => !nr.has(n))) return false;
+    // palavras que mudam a edição
+    for (const w of DISTINCT) if (Cs.has(w) !== Rs.has(w)) return false;
+    // nenhuma palavra a mais no anúncio, fora as genéricas e as do autor/editora da edição marcada
+    const ok = new Set([...R, ...T, ...words(book.author), ...words(ref.author), ...words(ref.text)]);
+    const extra = C.filter((w) => !ok.has(w) && !GENERIC.has(w) && !/^\d{4,}$/.test(w));
+    return extra.length === 0;
   }
 
   function buildSearchUrl(store, title, author) {
@@ -85,7 +145,7 @@
           },
         });
         last = res && res.result;
-        if (last && !last.blocked && (mode === "search" ? last.data.length : last.data.price)) break;
+        if (last && !last.blocked && (mode === "search" ? last.data.length : last.data.price || last.data.unavailable || last.data.mismatch)) break;
       }
       return last || { blocked: false, data: mode === "search" ? [] : { price: null } };
     } finally {
@@ -100,7 +160,7 @@
         const r = await fetchHtml(url);
         if (r.ok) {
           const res = await parse(r.html, mode, recipe, r.finalUrl);
-          const good = res && !res.blocked && (mode === "search" ? res.data.length : res.data.price);
+          const good = res && !res.blocked && (mode === "search" ? res.data.length : res.data.price || res.data.unavailable || res.data.mismatch);
           if (good) return { ...res, via: "rápido" };
         }
       } catch (e) {}
@@ -111,6 +171,34 @@
     } catch (e) {
       return { blocked: false, data: mode === "search" ? [] : { price: null }, error: String(e && e.message || e) };
     }
+  }
+
+  // Lê o preço na página do produto (usado nas lojas "confirm" e quando o preço parece errado)
+  // expect = {title, author}: o livro que deveria estar na página. Sem certeza, price = null.
+  async function productPrice(store, url, parse, expect) {
+    try {
+      const recipe = { ...(store.recipe || {}), expect: expect || null };
+      const res = await readPage(url, "product", recipe, parse, store.render);
+      const d = res.data || {};
+      return { price: d.price || null, blocked: !!res.blocked, how: d.how, unavailable: !!d.unavailable, mismatch: !!d.mismatch, used: d.used ?? null };
+    } catch (e) {
+      return { price: null, blocked: false };
+    }
+  }
+
+  const median = (a) => {
+    const s = [...a].sort((x, y) => x - y);
+    const m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  };
+
+  // Trava de bom senso: preço que caiu mais da metade ou ficou abaixo de 40% das outras lojas
+  function isSuspicious(item, price, book) {
+    if (!price) return false;
+    if (item.lastPrice && price < item.lastPrice * 0.5) return true;
+    const others = (book.items || []).filter((o) => o !== item && o.lastPrice).map((o) => o.lastPrice);
+    if (others.length && price < median(others) * 0.4) return true;
+    return false;
   }
 
   async function searchStore(store, title, author, parse) {
@@ -125,7 +213,7 @@
     else if (res.error) error = "Não consegui abrir o site da loja agora. Confira a internet e tente de novo.";
     else if (!res.data || !res.data.length) error = "Não consegui ler os resultados desta loja.";
     else if (!items.length) error = "Nenhum resultado parecido com esse livro.";
-    return { storeId: store.id, storeName: store.name, searchUrl: url, ok: !!items.length, items: items.slice(0, 12), error, via: res.via };
+    return { storeId: store.id, storeName: store.name, searchUrl: url, ok: !!items.length, items: items.slice(0, 12), all: items, error, via: res.via };
   }
 
   // ---------- Dados ----------
@@ -178,12 +266,69 @@
     item.lastError = null;
   }
 
+  // item sem oferta hoje (esgotado ou sem a edição) não conta como "mais barato agora"
+  const isOff = (it) => !!(it.unavailable && (!it.lastOk || it.unavailable >= it.lastOk));
   function currentBest(book) {
     let best = null;
     for (const it of book.items || []) {
+      if (isOff(it)) continue;
       if (it.lastPrice && (!best || it.lastPrice < best.lastPrice)) best = it;
     }
     return best;
+  }
+
+  // Acha a oferta mais barata da edição marcada numa loja.
+  // found: resultados da busca (podem ser vazios). Devolve {best, offers, unavailable, blocked}.
+  async function bestOffer(store, it, book, found, parse) {
+    const expect = { title: book.title, author: book.author };
+    const ref = it.ref || makeRef(it);
+    let cands = (found || []).filter((f) => f.price && (it.track === "oferta" ? f.key === it.key : sameEdition(f, ref, book)));
+    cands = cands.sort((a, b) => a.price - b.price).map((f) => ({ url: f.url, key: f.key, title: f.title, price: f.price, used: f.used ?? null, from: "busca" }));
+    const offers = cands.length;
+    let blocked = false, unavailable = false, answered = false;
+    const check = async (c) => {
+      const r = await productPrice(store, c.url, parse, expect);
+      if (r.blocked) blocked = true;
+      if (r.unavailable) unavailable = true;
+      if (r.price || r.unavailable || r.mismatch) answered = true;
+      return r.price ? { ...c, price: r.price, used: r.used ?? c.used ?? null, from: "página" } : null;
+    };
+    // lojas "confirm": o preço que vale é o da página; confere as 3 ofertas mais baratas
+    if (store.confirm && cands.length) {
+      const top = [];
+      for (const c of cands.slice(0, 3)) {
+        const v = await check(c);
+        if (v) top.push(v);
+      }
+      cands = top.sort((a, b) => a.price - b.price);
+    }
+    // nada na busca: confere a página da oferta guardada (e a original marcada)
+    if (!cands.length) {
+      const urls = [...new Set([it.offerUrl, it.url].filter(Boolean))];
+      for (const u of urls) {
+        const v = await check({ url: u, key: it.key, title: it.offerTitle || it.title, price: null });
+        if (v) {
+          cands.push(v);
+          break;
+        }
+      }
+    }
+    // preço estranho vindo da busca: confere na página antes de aceitar (e passa para a próxima se não confirmar)
+    while (cands.length && cands[0].from === "busca" && isSuspicious(it, cands[0].price, book)) {
+      const v = await check(cands[0]);
+      if (v && !isSuspicious(it, v.price, book)) {
+        cands[0] = v;
+        break;
+      }
+      if (v) return { best: null, suspect: { p: v.price, d: today() }, offers, blocked, unavailable, answered };
+      cands.shift();
+    }
+    // a busca não diz se a mais barata é nova ou usada: a página do livro diz (e o preço dela vale)
+    if (cands.length && store.condFromProduct && cands[0].from === "busca" && cands[0].used == null) {
+      const v = await check(cands[0]);
+      if (v) cands[0] = v;
+    }
+    return { best: cands[0] || null, offers: Math.max(offers, cands.length), blocked, unavailable: unavailable && !cands.length, answered };
   }
 
   // Checa todos os livros em todas as lojas
@@ -206,25 +351,37 @@
           done += items.length;
           continue;
         }
+        // uma busca por loja e por livro; todas as ofertas entram na conta
         let found = [];
         try {
           const url = buildSearchUrl(store, book.title, book.author);
           const res = await readPage(url, "search", store.recipe, parse, store.render);
-          found = res.data || [];
+          found = (res.data || []).map((f) => ({ ...f, ...scoreItem(f, book.title, book.author) }));
           if (res.blocked) storeStatus[storeId] = "bloqueada";
         } catch (e) {}
         for (const it of items) {
-          const match = found.find((f) => f.key === it.key && f.price);
-          let price = match ? match.price : null;
-          if (!price) {
-            try {
-              const res = await readPage(it.url, "product", store.recipe, parse, store.render);
-              price = res.data && res.data.price;
-              if (res.blocked) storeStatus[storeId] = "bloqueada";
-            } catch (e) {}
-          }
-          if (price) {
-            recordPrice(it, price);
+          if (!it.ref) it.ref = makeRef(it);
+          if (!it.track) it.track = "edicao";
+          const r = await bestOffer(store, it, book, found, parse);
+          if (r.blocked) storeStatus[storeId] = "bloqueada";
+          if (r.best) {
+            recordPrice(it, r.best.price);
+            it.suspect = null;
+            it.unavailable = null;
+            it.offerUrl = r.best.url;
+            it.offerTitle = r.best.title;
+            it.offers = r.offers;
+            it.used = r.best.used ?? null;
+            if (!storeStatus[storeId]) storeStatus[storeId] = "ok";
+          } else if (r.suspect) {
+            // não grava, não avisa: fica "a confirmar" até a próxima conferência
+            it.suspect = r.suspect;
+            it.lastError = null;
+          } else if (r.unavailable || (found.length && r.answered && !r.blocked)) {
+            // a loja respondeu, mas não tem essa edição à venda hoje: nada de preço "parecido"
+            it.unavailable = today();
+            it.offers = 0;
+            it.lastError = null;
             if (!storeStatus[storeId]) storeStatus[storeId] = "ok";
           } else {
             it.lastError = today();
@@ -242,7 +399,12 @@
       if (!b) continue;
       for (const fi of fb.items || []) {
         const i = (b.items || []).find((x) => x.key === fi.key && x.storeId === fi.storeId);
-        if (i) Object.assign(fi, { history: i.history, lastPrice: i.lastPrice, lastOk: i.lastOk, lastError: i.lastError });
+        if (i)
+          Object.assign(fi, {
+            history: i.history, lastPrice: i.lastPrice, lastOk: i.lastOk, lastError: i.lastError, suspect: i.suspect || null,
+            unavailable: i.unavailable || null, offerUrl: i.offerUrl || null, offerTitle: i.offerTitle || null, offers: i.offers ?? null, used: i.used ?? null,
+            ref: fi.ref || i.ref, track: fi.track || i.track,
+          });
       }
     }
     await saveBooks(fresh.books);
@@ -298,7 +460,14 @@
     saveMeta,
     runCheck,
     currentBest,
+    isOff,
     monthSummary,
     recordPrice,
+    productPrice,
+    isSuspicious,
+    isKit,
+    sameEdition,
+    makeRef,
+    bestOffer,
   };
 })();

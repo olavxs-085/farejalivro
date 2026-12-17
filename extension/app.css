@@ -246,7 +246,7 @@ a:hover { text-decoration: underline; }
 .selbar span { font-weight: 600; font-size: 14px; white-space: nowrap; }
 
 /* Livros */
-.book { display: grid; grid-template-columns: 76px 1fr; gap: 20px; padding: 22px 0; border-top: 1px solid var(--line); }
+.book { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 20px; padding: 22px 0; border-top: 1px solid var(--line); }
 .book:first-child { border-top: 0; padding-top: 2px; }
 .book .cover { width: 76px; height: 106px; object-fit: contain; border-radius: 8px; background: var(--surface-2); box-shadow: 0 6px 16px rgba(16, 38, 96, 0.12); }
 .book-top { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
@@ -267,7 +267,7 @@ a:hover { text-decoration: underline; }
 .items td.price { font-weight: 700; white-space: nowrap; text-align: right; }
 .items td.x { width: 40px; text-align: right; padding-right: 0; }
 .items tr.best td.price a { color: var(--down); }
-.book-actions { display: flex; gap: 4px; margin-top: 8px; margin-left: -10px; }
+.book-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; margin-left: -10px; }
 
 /* Lojas */
 .stores { width: 100%; border-collapse: collapse; }
@@ -497,3 +497,132 @@ body.modal-open { overflow: hidden; }
 .small-seg button { font-size: 13.5px; min-height: 34px; padding: 0 14px; }
 .small-seg button[aria-checked="true"] { background: var(--seg-thumb); color: var(--ink); box-shadow: 0 2px 8px rgba(16, 38, 96, 0.16); }
 .small-btn { min-height: 38px; font-size: 13.5px; }
+
+/* ---------- 1.6: preço conferido ---------- */
+.pill.warn { background: #fff4d6; color: #8a5a00; }
+:root[data-theme="dark"] .pill.warn { background: rgba(255, 190, 70, 0.16); color: #ffd27a; }
+.tag.kit { background: var(--surface-2); color: var(--ink-2); }
+.result .p .pnote { display: block; font-size: 11.5px; color: var(--muted); margin: -1px 0 2px; }
+
+/* ---------- 1.6: Cãopítulo farejando na busca ---------- */
+.hero-mark.dog { position: relative; aspect-ratio: 560 / 446; animation: float 6s ease-in-out infinite; }
+.hero-mark.dog img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.dog[data-state="idle"] .d-sorrindo,
+.dog[data-state="sniff"] .d-lendo,
+.dog[data-state="sniff"] .d-nariz,
+.dog[data-state="bark"] .d-sorrindo { opacity: 1; }
+.dog[data-state="bark"].open .d-sorrindo { opacity: 0; }
+.dog[data-state="bark"].open .d-latindo { opacity: 1; }
+/* só o nariz mexe: três fungadas e uma pausa */
+.dog .d-nariz { transform-origin: 60% 39.7%; }
+.dog[data-state="sniff"] .d-nariz { animation: fungar 1s ease-in-out infinite; }
+@keyframes fungar {
+  0%, 54%, 100% { transform: none; }
+  9%, 27%, 45% { transform: translate(0.5%, -1.2%) scale(1.05, 0.93); }
+  18%, 36% { transform: none; }
+}
+.dog[data-state="sniff"] { animation: none; }
+/* latido: os risquinhos saem da boca um de cada vez */
+.dog .d-risco { transform-origin: 66% 37.1%; }
+.dog.burst .d-risco { animation: risco 0.5s cubic-bezier(.2, .8, .3, 1) both; }
+.dog.burst .r2 { animation-delay: 0.04s; }
+.dog.burst .r3 { animation-delay: 0.08s; }
+.dog.burst .r4 { animation-delay: 0.12s; }
+.dog.burst .r5 { animation-delay: 0.16s; }
+@keyframes risco {
+  0% { opacity: 0; transform: scale(0.35); }
+  35% { opacity: 1; transform: scale(1); }
+  70% { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 0; transform: scale(1.14); }
+}
+
+.sniffbar { margin-top: 14px; max-width: 760px; padding: 12px 16px 14px; border-radius: 16px; background: rgba(13, 42, 112, 0.72); box-shadow: 0 8px 24px rgba(13, 42, 112, 0.25); backdrop-filter: blur(8px); }
+.sniff-label { font-size: 14px; font-weight: 600; color: #fff; margin: 0 0 8px 2px; }
+.sniff-track { height: 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.22); overflow: hidden; }
+.sniff-track i { display: block; height: 100%; width: 0; border-radius: inherit; background: #fff; box-shadow: 0 0 14px rgba(255, 255, 255, 0.6); }
+.sniffbar.waiting .sniff-track i {
+  background: repeating-linear-gradient(-45deg, #fff 0 12px, rgba(255, 255, 255, 0.55) 12px 24px);
+  background-size: 34px 34px; animation: listras 0.8s linear infinite;
+}
+@keyframes listras { to { background-position: 34px 0; } }
+
+/* resultados entram um bloco por vez */
+.store-block.chega { animation: chegar 0.45s cubic-bezier(.2, .8, .3, 1) both; }
+@keyframes chegar { from { opacity: 0; transform: translateY(14px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-mark.dog, .dog[data-state="sniff"] .d-nariz, .dog.burst .d-risco, .store-block.chega, .sniffbar.waiting .sniff-track i { animation: none; }
+  .dog.burst .d-risco { opacity: 0; }
+}
+
+/* ---------- 1.6: Promoções de hoje ---------- */
+:root { --promo: #a3124f; --promo-50: #fde8f1; --promo-line: #f6c3d8; }
+:root[data-theme="dark"] { --promo: #ff8fbd; --promo-50: rgba(255, 110, 170, 0.14); --promo-line: rgba(255, 110, 170, 0.35); }
+.cfg-grid { grid-template-columns: 1fr 1.4fr; }
+.segmented .count.promo { background: #d61f69; }
+.pill.promo { background: var(--promo-50); color: var(--promo); }
+button.pill.as-link { border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; }
+.strike { text-decoration: line-through; color: var(--muted); font-size: 13.5px; }
+.btn.promo { background: #d61f69; color: #fff; box-shadow: 0 4px 14px rgba(214, 31, 105, 0.3); }
+.btn.promo:hover { background: #bf175c; }
+.btn.small-btn { min-height: 38px; font-size: 13.5px; padding: 0 14px; }
+.mon-on { color: var(--down); font-weight: 600; font-size: 13.5px; padding: 0 8px; }
+
+.promo-banner { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; margin: 0 0 18px;
+  border-radius: 18px; background: var(--promo-50); box-shadow: inset 0 0 0 1px var(--promo-line); color: var(--ink); }
+.promo-banner .ic { width: 40px; height: 40px; border-radius: 12px; background: #d61f69; color: #fff; display: grid; place-items: center; flex: none; font-weight: 800; font-size: 18px; }
+.promo-banner .txt { flex: 1; min-width: 220px; font-size: 14.5px; }
+.promo-banner .txt b.p { color: var(--promo); }
+.promo-banner .txt small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+
+.filters { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 18px; }
+.seg-filtro button { font-size: 13.5px; min-height: 34px; padding: 0 14px; }
+.seg-filtro button[aria-pressed="true"] { background: var(--seg-thumb, #fff); color: var(--ink); box-shadow: 0 2px 8px rgba(16, 38, 96, 0.16); border-radius: 999px; }
+.sec-label { font-size: 12.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 6px 4px 10px; }
+.sec-label.mine { color: var(--promo); }
+.deal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 760px) { .deal-grid { grid-template-columns: minmax(0, 1fr); } }
+.deal { display: flex; gap: 18px; padding: 18px; border-radius: 22px; background: var(--surface-2); }
+.deal.mine { background: var(--promo-50); box-shadow: inset 0 0 0 1.5px var(--promo-line); margin-bottom: 22px; }
+.deal .btn.soft { background: var(--card); }
+.deal-cover { flex: none; width: 92px; height: 132px; border-radius: 8px; overflow: hidden; background: #1b4db0; color: #eaf1ff;
+  font: 700 12.5px/1.2 Georgia, serif; padding: 10px; box-sizing: border-box; box-shadow: 0 6px 16px rgba(16, 38, 96, 0.18); }
+.deal-cover img { width: 100%; height: 100%; object-fit: cover; display: block; margin: -10px; width: calc(100% + 20px); height: calc(100% + 20px); }
+.deal-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.deal-body h3 { margin: 4px 0 0; font-size: 16.5px; line-height: 1.25; letter-spacing: -0.01em; }
+.deal-body .by { color: var(--muted); font-size: 13.5px; }
+.deal-price { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.deal-price b { font-size: 24px; letter-spacing: -0.02em; color: var(--brand-ink); line-height: 1.1; }
+.deal.mine .deal-price b { color: var(--promo); }
+.deal-cmp { font-size: 13px; color: var(--down); font-weight: 600; }
+.deal-cmp.neutro { color: var(--ink-2); font-weight: 500; }
+.deal-meta { font-size: 12.5px; color: var(--muted); }
+.deal-meta b { color: var(--ink-2); font-weight: 600; }
+.deal .ind-actions { padding-top: 8px; align-items: center; }
+.deal .ind-actions .btn { min-height: 40px; padding: 0 15px; font-size: 13.5px; }
+.deal .ind-actions .btn.quiet { padding: 0 8px; }
+.deal-empty { color: var(--muted); padding: 18px 4px; margin: 0; }
+.promo-foot { font-size: 13px; color: var(--muted); margin: 18px 4px 0; max-width: 780px; }
+.more-ways { margin-top: 18px; padding: 18px; border-radius: 22px; background: var(--surface-2); display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.more-ways .t { flex: 1; min-width: 240px; }
+.more-ways .t b { display: block; font-size: 15px; margin-bottom: 2px; }
+.more-ways .t span { color: var(--muted); font-size: 13.5px; }
+.more-ways .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.more-ways .btn.soft { background: var(--card); }
+.store-block.promo-block .deal { margin-top: 8px; }
+.more-ways.chega { animation: chegar 0.45s cubic-bezier(.2, .8, .3, 1) both; }
+
+/* topo com 4 abas */
+.topbar .segmented [role="tab"] { white-space: nowrap; }
+#btnCheck .lbl { display: none; }
+#btnCheck { width: 44px; padding: 0; justify-content: center; }
+@media (min-width: 1400px) { #btnCheck .lbl { display: inline; } #btnCheck { width: auto; padding: 0 16px; } }
+
+/* 1.6.1: rastreio de ofertas */
+table.items tr.off td { opacity: .62; }
+table.items tr.off td:first-child, table.items tr.off td:nth-child(3) { opacity: 1; }
+.pill.off { background: var(--hover); color: var(--ink-2); border: 1px solid var(--line); }
+.items .offers { color: var(--muted, #7a8296); font-size: 12px; white-space: nowrap; }
+.tag.used { background: #fff1e0; color: #8a4b00; }
+:root[data-theme="dark"] .tag.used { background: rgba(255, 170, 80, 0.16); color: #ffc58a; }
+.items td.price .tag.used { margin-right: 8px; vertical-align: 1px; }

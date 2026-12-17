@@ -1,4 +1,4 @@
-importScripts("stores.js", "engine.js", "indicacoes.js", "config.js");
+importScripts("stores.js", "engine.js", "indicacoes.js", "config.js", "promo-parser.js", "promocoes.js");
 
 const E = globalThis.RadarEngine;
 const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -83,12 +83,12 @@ async function priceAlerts(books) {
 
     let aviso = null;
     if (cfg.avisoAlvo && b.target && preco <= b.target) {
-      aviso = { tipo: "alvo", title: "Baixou! " + b.title, message: `${brl(preco)} na ${best.storeName}. Seu preço-alvo era ${brl(b.target)}.` };
+      aviso = { tipo: "alvo", title: "Baixou! " + b.title, message: `${brl(preco)} na ${best.storeName}${best.used ? " (usado)" : ""}. Seu preço-alvo era ${brl(b.target)}.` };
     } else if (cfg.avisoMinimo && Number.isFinite(menorAntes) && preco < menorAntes) {
-      aviso = { tipo: "minimo", title: "Menor preço até hoje: " + b.title, message: `${brl(preco)} na ${best.storeName}. O menor que eu tinha visto era ${brl(menorAntes)}.` };
+      aviso = { tipo: "minimo", title: "Menor preço até hoje: " + b.title, message: `${brl(preco)} na ${best.storeName}${best.used ? " (usado)" : ""}. O menor que eu tinha visto era ${brl(menorAntes)}.` };
     } else if (cfg.avisoQueda && anterior && preco <= anterior * (1 - cfg.quedaPct / 100)) {
       const pct = Math.round((1 - preco / anterior) * 100);
-      aviso = { tipo: "queda", title: `Caiu ${pct}%: ${b.title}`, message: `De ${brl(anterior)} para ${brl(preco)} na ${best.storeName}.` };
+      aviso = { tipo: "queda", title: `Caiu ${pct}%: ${b.title}`, message: `De ${brl(anterior)} para ${brl(preco)} na ${best.storeName}${best.used ? " (usado)" : ""}.` };
     }
     if (!aviso) continue;
     const key = aviso.tipo + ":" + preco;
@@ -145,6 +145,41 @@ async function tick() {
   if (books.length && diasDesde(meta.lastCheckDay) >= intervalo) await checkNow(cfg.freq === "semana" ? "semanal" : "diária");
   await monthlyReport();
   await indicacoesTick();
+  await promoTick();
+}
+
+// ---------- Promoções do dia: aviso quando um livro da pessoa aparece ----------
+async function promoTick() {
+  try {
+    const { books } = await E.getState();
+    if (!books.length) return;
+    const cfg = await globalThis.FarejaConfig.ler();
+    const PR = globalThis.FarejaPromos;
+    const dados = await PR.obter(55);
+    const matches = PR.casar(dados.itens, books, E.currentBest);
+    const { promoAvisadas = [] } = await chrome.storage.local.get("promoAvisadas");
+    const ja = new Set(promoAvisadas);
+    const novas = [];
+    for (const b of books) for (const p of matches[b.id] || []) if (!ja.has(p.id)) novas.push({ b, p });
+    if (!novas.length) return;
+    // guarda 300 ids no máximo (promoção é do dia)
+    await chrome.storage.local.set({ promoAvisadas: [...promoAvisadas, ...novas.map((x) => x.p.id)].slice(-300) });
+    if (!cfg.avisoPromo) return;
+    const { b, p } = novas.sort((x, y) => (x.p.ebook ? 1 : 0) - (y.p.ebook ? 1 : 0) || x.p.preco - y.p.preco)[0];
+    const m = p.melhorAntes;
+    const extra = m && m.preco > p.preco ? ` Mais barato que o melhor preço que eu achei (${brl(m.preco)}).` : "";
+    chrome.notifications.create("promo:" + Date.now(), {
+      type: "basic",
+      iconUrl: "icons/icon128.png",
+      title: novas.length === 1 ? "Promoção hoje: " + b.title : novas.length + " livros seus em promoção hoje",
+      message: `${b.title}${p.ebook ? " (e-book)" : ""} por ${brl(p.preco)} na ${p.loja}, num post do Bluesky.${extra}`,
+      priority: 2,
+      silent: !!cfg.latido,
+    });
+    if (cfg.latido) await latir();
+  } catch (_) {
+    // Sem internet ou Bluesky fora do ar: tenta de novo na próxima hora.
+  }
 }
 
 // ---------- Indicações: número no ícone e aviso opcional ----------
@@ -206,6 +241,7 @@ chrome.action.onClicked.addListener(async () => {
 chrome.notifications.onClicked.addListener((id) => {
   if (id.startsWith("relatorio:")) chrome.tabs.create({ url: "report.html?m=" + id.split(":")[1] });
   else if (id.startsWith("indicacoes:")) chrome.tabs.create({ url: "app.html#indicacoes" });
+  else if (id.startsWith("promo:")) chrome.tabs.create({ url: "app.html#promocoes" });
   else chrome.tabs.create({ url: "app.html" });
   chrome.notifications.clear(id);
 });

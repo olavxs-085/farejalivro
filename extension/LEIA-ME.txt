@@ -8,11 +8,16 @@ FAREJALIVRO — como instalar (1 minuto)
 5. Clique no ícone de quebra-cabeça do Chrome e fixe o FarejaLivro na barra.
 
 COMO USAR
-- Clique no ícone do FarejaLivro. Digite o nome do livro e o autor e clique em "Buscar nas lojas".
+- Clique no ícone do FarejaLivro. Digite o nome do livro e o autor e clique em "Farejar".
+  O Cãopítulo fareja e as lojas vão aparecendo uma a uma.
 - Marque a edição certa em cada loja e clique em "Monitorar marcados".
 - Se quiser, coloque um preço-alvo: você recebe um aviso quando o livro chegar nesse valor.
 - Os preços são conferidos todo dia ou toda semana (você escolhe na aba Lojas),
   sempre que o Chrome estiver aberto. Os avisos de preço tocam um latido.
+- Na aba Promoções ficam as promoções de livro postadas hoje por perfis de ofertas
+  no Bluesky. Se um livro seu entrar em promoção, chega um aviso.
+- Em cada livro tem "alerta no Promobit" e "ver no Pelando": abrem a busca do livro
+  nesses sites, onde você pode criar um alerta grátis.
 - No dia 1 de cada mês chega uma notificação com o relatório do mês anterior.
   Você também pode abrir o relatório quando quiser, pelo botão "Relatório do mês".
 - No relatório, o botão "Salvar em PDF" gera um arquivo para guardar ou mandar para alguém.
@@ -26,6 +31,14 @@ BOM SABER
 - Quando uma loja monta a página só depois de carregar (ou o site pede mais tempo),
   a extensão abre essa página numa janela minimizada por alguns segundos e fecha sozinha.
 - Se uma loja pedir login ou "não sou robô", abra o site uma vez no seu Chrome e tente de novo.
+- Você marca a edição certa uma vez. Todo dia a extensão procura todas as ofertas
+  dessa edição em cada loja e mostra a mais barata ("menor de 3 ofertas").
+  Novos e usados entram juntos; se a mais barata for usada, aparece a etiqueta "usado".
+- "Sem oferta desde dd/mm": a loja não tem essa edição à venda (esgotou ou saiu
+  do site). A extensão não usa preço de outro livro no lugar e continua procurando.
+- "Preço a confirmar": o preço veio estranho (muito abaixo das outras lojas).
+  A extensão confere de novo e não avisa até ter certeza.
+- Na Livraria Leitura, o preço mostrado é o do Pix.
 - Seus livros e preços ficam só no seu computador, dentro do Chrome.
 - Na aba Indicações, os botões "Comprar no Mercado Livre" da equipe são links de
   afiliado: comprando por eles você ajuda o projeto e não paga nada a mais.

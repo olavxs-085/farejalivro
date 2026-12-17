@@ -21,6 +21,7 @@
     $("#cQuedaPct").value = String(cfg.quedaPct);
     $("#cQuedaPct").disabled = !cfg.avisoQueda;
     $("#cLatido").checked = cfg.latido;
+    $("#cPromo").checked = cfg.avisoPromo;
   }
 
   freqBtns.forEach((b, i) => {
@@ -46,6 +47,7 @@
   salvarCampo("#cMinimo", "avisoMinimo", "Aviso de menor preço");
   salvarCampo("#cQueda", "avisoQueda", "Aviso de queda");
   salvarCampo("#cLatido", "latido", "Latido");
+  salvarCampo("#cPromo", "avisoPromo", "Aviso de promoção");
   $("#cQuedaPct").addEventListener("change", async (e) => {
     await C.salvar({ quedaPct: Number(e.target.value) });
     avisar("Aviso a partir de " + e.target.value + "% de queda.");
