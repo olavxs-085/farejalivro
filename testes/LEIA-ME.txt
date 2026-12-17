@@ -1,0 +1,8 @@
+Testes do leitor de preços e do rastreio de ofertas (FarejaLivro 1.6.1)
+
+Precisa do Node.js. Nesta pasta:
+  npm install jsdom@24
+  node test.js          (leitura das páginas: preço certo, esgotado, vitrines, página errada)
+  node engine_test.js   (rastreio: mesma edição, oferta mais barata, livro que sumiu)
+
+Rode os dois antes de publicar qualquer mudança no extractor.js, stores.js ou engine.js.
