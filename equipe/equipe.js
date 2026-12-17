@@ -116,7 +116,15 @@
       async atualizar(id, patch) { ok(await sb.from("indicacoes").update(patch).eq("id", id)); },
       async atualizarVarios(ids, patch) { ok(await sb.from("indicacoes").update(patch).in("id", ids)); },
       async inserir(linhas) { ok(await sb.from("indicacoes").insert(linhas)); },
-      async apagar(id) { ok(await sb.from("indicacoes").delete().eq("id", id)); }
+      async apagar(id) { ok(await sb.from("indicacoes").delete().eq("id", id)); },
+      // promoções (1.6)
+      async perfis() { return ok(await sb.from("perfis_ofertas").select("handle,nome,so_livros,ativo,ordem").order("ordem")); },
+      async salvarPerfil(p) { ok(await sb.from("perfis_ofertas").upsert(p)); },
+      async mudarPerfil(handle, patch) { ok(await sb.from("perfis_ofertas").update(patch).eq("handle", handle)); },
+      async apagarPerfil(handle) { ok(await sb.from("perfis_ofertas").delete().eq("handle", handle)); },
+      async ocultas() { return ok(await sb.from("promocoes_ocultas").select("id,motivo")); },
+      async ocultar(id, motivo) { ok(await sb.from("promocoes_ocultas").upsert({ id, motivo })); },
+      async mostrar(id) { ok(await sb.from("promocoes_ocultas").delete().eq("id", id)); }
     };
   }
 
@@ -133,6 +141,13 @@
     ];
     const cats = [["terror", "Terror"], ["romance", "Romance"], ["romantasia", "Romantasia"], ["fantasia", "Fantasia"], ["ficcao", "Ficção científica"], ["suspense", "Suspense"], ["classicos", "Clássicos"], ["naoficcao", "Não ficção"], ["ya", "Jovem adulto"], ["hq", "HQ e mangá"], ["poesia", "Poesia"]].map(([id, nome], i) => ({ id, nome, ordem: i + 1, ativa: true }));
     let logado = null;
+    const perfis = [
+      { handle: "caramelopromo.bsky.social", nome: "Caramelo Promo", so_livros: false, ativo: true, ordem: 1 },
+      { handle: "booksforall.bsky.social", nome: "Books for All", so_livros: true, ativo: true, ordem: 2 },
+      { handle: "ofertasdamaggie.bsky.social", nome: "Ofertas da Maggie", so_livros: false, ativo: true, ordem: 3 },
+      { handle: "mangaslu.bsky.social", nome: "Mangás Lu", so_livros: false, ativo: true, ordem: 4 }
+    ];
+    const ocultas = new Set();
     const clone = (x) => JSON.parse(JSON.stringify(x));
     const checar = (r) => { if (r.link_afiliado && !isML(r.link_afiliado)) throw new Error("link_afiliado_check"); };
     return {
@@ -147,7 +162,14 @@
       async atualizar(id, patch) { const x = db.find((y) => y.id === id); checar(patch); Object.assign(x, patch); if (patch.status === "publicada" && !x.publicada_em) x.publicada_em = new Date().toISOString(); },
       async atualizarVarios(ids, patch) { for (const i of ids) await this.atualizar(i, patch); },
       async inserir(linhas) { for (const l of linhas) { checar(l); db.push(Object.assign({ id: novoId(), no_ar: true, mais_leitores: 0, criada_em: new Date().toISOString(), publicada_em: l.status === "publicada" ? new Date().toISOString() : null }, l)); } },
-      async apagar(id) { const i = db.findIndex((x) => x.id === id); if (i >= 0) db.splice(i, 1); }
+      async apagar(id) { const i = db.findIndex((x) => x.id === id); if (i >= 0) db.splice(i, 1); },
+      async perfis() { return clone(perfis); },
+      async salvarPerfil(p) { const i = perfis.findIndex((x) => x.handle === p.handle); if (i >= 0) Object.assign(perfis[i], p); else perfis.push(Object.assign({ ativo: true, so_livros: false, ordem: perfis.length + 1 }, p)); },
+      async mudarPerfil(handle, patch) { Object.assign(perfis.find((x) => x.handle === handle), patch); },
+      async apagarPerfil(handle) { const i = perfis.findIndex((x) => x.handle === handle); if (i >= 0) perfis.splice(i, 1); },
+      async ocultas() { return [...ocultas].map((id) => ({ id })); },
+      async ocultar(id) { ocultas.add(id); },
+      async mostrar(id) { ocultas.delete(id); }
     };
   }
 
@@ -241,7 +263,7 @@
   }
 
   // ---------- Abas ----------
-  const ABAS = ["pendentes", "publicadas", "nova", "importar"];
+  const ABAS = ["pendentes", "publicadas", "nova", "importar", "promocoes"];
   const lerHash = () => { const x = location.hash.replace("#", ""); return ABAS.includes(x) ? x : "pendentes"; };
   function abrirAba(tab) {
     S.tab = tab;
@@ -250,6 +272,7 @@
       $("panel-" + t).hidden = t !== tab;
     }
     if (location.hash.replace("#", "") !== tab) history.replaceState(null, "", "#" + tab);
+    if (tab === "promocoes" && !P.carregou) carregarPromos();
   }
   document.querySelectorAll(".seg [data-tab]").forEach((b) => b.addEventListener("click", () => abrirAba(b.dataset.tab)));
   window.addEventListener("hashchange", () => abrirAba(lerHash()));
@@ -523,6 +546,114 @@
     } catch (err) { toast(erroAmigavel(err), true); }
     finally { S.ocupado = false; atualizarImport(); }
   });
+
+
+  // ---------- Promoções do dia (1.6) ----------
+  const PP = window.FarejaPromoParser;
+  const P = { perfis: [], ocultas: new Set(), itens: [], erros: [], carregou: false, lendo: false, verOcultas: false };
+  const brl = (v) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+  const handleLimpo = (t) => String(t || "").trim().replace(/^@/, "").replace(/^https?:\/\/bsky\.app\/profile\//i, "").replace(/\/.*$/, "").toLowerCase();
+
+  async function carregarPromos() {
+    try {
+      const [perfis, ocultas] = await Promise.all([api.perfis(), api.ocultas()]);
+      P.perfis = perfis; P.ocultas = new Set(ocultas.map((o) => o.id)); P.carregou = true;
+      desenharPerfis();
+      await lerPromos();
+    } catch (err) { toast(erroAmigavel(err), true); }
+  }
+
+  async function lerPromos() {
+    if (P.lendo) return;
+    P.lendo = true; $("btnLerPromos").disabled = true; $("btnLerPromos").textContent = "Lendo o Bluesky…";
+    const ativos = P.perfis.filter((p) => p.ativo);
+    const r = await Promise.allSettled(ativos.map((p) => PP.lerPerfil(p)));
+    const hoje = PP.hojeSP(Date.now());
+    P.itens = []; P.erros = [];
+    r.forEach((x, i) => {
+      if (x.status !== "fulfilled") { P.erros.push(ativos[i].handle); return; }
+      for (const it of x.value) if (it.dia === hoje) P.itens.push(it);
+    });
+    P.itens.sort((a, b) => (a.publicado_em < b.publicado_em ? 1 : -1));
+    // mesma promoção postada por mais de um perfil vira uma linha só (igual à extensão)
+    const grupos = new Map();
+    for (const it of P.itens) {
+      const k = (it.link || "") + "|" + String(it.titulo).toLowerCase() + "|" + it.preco;
+      if (grupos.has(k)) grupos.get(k).ids.push(it.id);
+      else grupos.set(k, Object.assign({}, it, { ids: [it.id] }));
+    }
+    P.itens = [...grupos.values()];
+    P.lendo = false; $("btnLerPromos").disabled = false; $("btnLerPromos").textContent = "Ler agora";
+    desenharPromos();
+  }
+
+  function desenharPerfis() {
+    const box = $("perfisList"); box.textContent = "";
+    if (!P.perfis.length) box.append(h("p", { class: "sub", text: "Nenhum perfil ainda. Adicione o primeiro acima." }));
+    for (const p of P.perfis) {
+      const sw = (chave, rotulo) => h("label", { class: "mini-sw" },
+        h("span", { class: "switch" }, h("input", { type: "checkbox", checked: !!p[chave], "aria-label": rotulo + " " + p.handle, onchange: async (e) => {
+          try { await api.mudarPerfil(p.handle, { [chave]: e.target.checked }); p[chave] = e.target.checked; toast(rotulo + (e.target.checked ? " ligado" : " desligado")); lerPromos(); }
+          catch (err) { e.target.checked = !e.target.checked; toast(erroAmigavel(err), true); }
+        } }), h("span")), rotulo);
+      box.append(h("div", { class: "perfil-row" },
+        h("div", {}, h("b", { text: p.nome || p.handle }), h("div", { class: "a" }, h("a", { href: "https://bsky.app/profile/" + p.handle, target: "_blank", rel: "noopener noreferrer", text: "@" + p.handle }))),
+        sw("ativo", "Acompanhar"),
+        sw("so_livros", "Só posta livro"),
+        h("button", { class: "btn quiet danger", type: "button", text: "Remover", onclick: async () => {
+          if (!confirm("Parar de acompanhar @" + p.handle + "?")) return;
+          try { await api.apagarPerfil(p.handle); P.perfis = P.perfis.filter((x) => x !== p); desenharPerfis(); lerPromos(); toast("Perfil removido"); }
+          catch (err) { toast(erroAmigavel(err), true); }
+        } })
+      ));
+    }
+  }
+
+  function desenharPromos() {
+    const box = $("promosList"); box.textContent = "";
+    const esc = (x) => x.ids.some((id) => P.ocultas.has(id));
+    const visiveis = P.itens.filter((x) => P.verOcultas || !esc(x));
+    const nOc = P.itens.filter(esc).length;
+    $("promosResumo").textContent = P.itens.length - nOc + " no ar hoje" + (nOc ? " · " + nOc + " escondida" + (nOc > 1 ? "s" : "") : "") + (P.erros.length ? " · não consegui ler " + P.erros.join(", ") : "");
+    if (!visiveis.length) box.append(h("p", { class: "sub", text: "Nenhuma promoção de livro postada hoje nesses perfis." }));
+    for (const x of visiveis) {
+      const oculta = esc(x);
+      const img = x.capa ? h("img", { src: x.capa, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null;
+      box.append(h("div", { class: "promo-row" + (oculta ? " off" : "") },
+        h("div", { class: "cover mini" }, img),
+        h("div", {},
+          h("div", { class: "t", text: x.titulo }),
+          h("div", { class: "a", text: [x.detalhe, (x.edicao || []).join(", ")].filter(Boolean).join(" · ") }),
+          h("div", { class: "a" }, "@" + x.perfil + " · " + quando(x.publicado_em) + " · ", h("a", { href: x.post_url, target: "_blank", rel: "noopener noreferrer", text: "ver o post" }))
+        ),
+        h("div", { class: "pr" }, h("b", { text: brl(x.preco) }), x.preco_antigo ? h("s", { text: brl(x.preco_antigo) }) : null, h("span", { class: "a", text: x.loja })),
+        h("button", { class: oculta ? "btn soft" : "btn no", type: "button", text: oculta ? "Mostrar de novo" : "Esconder", onclick: async () => {
+          try {
+            if (oculta) { for (const id of x.ids) { await api.mostrar(id); P.ocultas.delete(id); } toast("Promoção voltou para os leitores"); }
+            else { for (const id of x.ids) { await api.ocultar(id, "escondida pela equipe"); P.ocultas.add(id); } toast("Promoção escondida para todos"); }
+            desenharPromos();
+          } catch (err) { toast(erroAmigavel(err), true); }
+        } })
+      ));
+    }
+  }
+
+  $("formPerfil").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const handle = handleLimpo($("pHandle").value);
+    if (!/^[a-z0-9][a-z0-9.-]{2,}$/.test(handle)) { toast("Cole o @ do perfil, ex.: caramelopromo.bsky.social", true); return; }
+    const full = handle.includes(".") ? handle : handle + ".bsky.social";
+    try {
+      await PP.lerPerfil({ handle: full }); // confere se o perfil existe
+    } catch (_) { toast("Não achei esse perfil no Bluesky. Confira o @.", true); return; }
+    try {
+      await api.salvarPerfil({ handle: full, nome: $("pNome").value.trim() || null, so_livros: $("pSoLivros").checked, ativo: true, ordem: P.perfis.length + 1 });
+      $("pHandle").value = ""; $("pNome").value = ""; $("pSoLivros").checked = false;
+      P.perfis = await api.perfis(); desenharPerfis(); lerPromos(); toast("Perfil adicionado");
+    } catch (err) { toast(erroAmigavel(err), true); }
+  });
+  $("btnLerPromos").addEventListener("click", lerPromos);
+  $("chkOcultas").addEventListener("change", (e) => { P.verOcultas = e.target.checked; desenharPromos(); });
 
   // ---------- Início ----------
   limparForm();

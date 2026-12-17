@@ -65,6 +65,7 @@
             <button role="tab" type="button" data-tab="publicadas" id="tab-publicadas">Publicadas</button>
             <button role="tab" type="button" data-tab="nova" id="tab-nova">Nova indicação</button>
             <button role="tab" type="button" data-tab="importar" id="tab-importar">Importar lista</button>
+            <button role="tab" type="button" data-tab="promocoes" id="tab-promocoes">Promoções</button>
           </div>
 
           <!-- Pendentes -->
@@ -171,6 +172,28 @@
               <p class="sub">Linhas com erro não são publicadas e ficam na caixa pra você corrigir.</p>
             </div>
           </div>
+
+          <!-- Promoções (1.6) -->
+          <div class="panel" id="panel-promocoes" role="tabpanel" aria-labelledby="tab-promocoes" hidden>
+            <div class="row-head"><h2>Perfis de ofertas acompanhados</h2></div>
+            <p class="sub">A extensão lê os posts públicos destes perfis no Bluesky e mostra só as promoções de livro de hoje. Marque “Só posta livro” nos perfis que só falam de livro: aí qualquer post com preço entra.</p>
+            <form id="formPerfil" class="perfil-form" autocomplete="off">
+              <div class="fld"><label for="pHandle">@ do perfil no Bluesky</label><input id="pHandle" placeholder="ex.: caramelopromo.bsky.social" required /></div>
+              <div class="fld"><label for="pNome">Nome (opcional)</label><input id="pNome" placeholder="ex.: Caramelo Promo" /></div>
+              <label class="mini-sw"><span class="switch"><input type="checkbox" id="pSoLivros" /><span></span></span>Só posta livro</label>
+              <button class="btn primary" type="submit">Adicionar perfil</button>
+            </form>
+            <div id="perfisList"></div>
+            <div class="row-head" style="margin-top:28px">
+              <h2>Promoções de hoje</h2>
+              <span class="pill" id="promosResumo">—</span>
+              <div class="spacer"></div>
+              <label class="mini-sw"><span class="switch"><input type="checkbox" id="chkOcultas" /><span></span></span>Ver escondidas</label>
+              <button class="btn soft" type="button" id="btnLerPromos">Ler agora</button>
+            </div>
+            <p class="sub">É exatamente o que os leitores veem na aba Promoções. Achou uma que não é livro ou está com preço errado? Clique em Esconder: ela some para todo mundo.</p>
+            <div id="promosList"></div>
+          </div>
         </section>
       </main>
     </div>
@@ -179,6 +202,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
+    <script src="promo-parser.js"></script>
     <script src="equipe.js"></script>
   </body>
 </html>
