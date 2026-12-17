@@ -4,7 +4,7 @@
 
 # FarejaLivro
 
-Extensão gratuita para o Google Chrome que procura um livro nas lojas do Brasil, confere o preço todo dia ou toda semana e avisa com um latido quando ele cai. Tem indicações de livros da equipe e dos leitores e, no dia 1 de cada mês, um relatório com a variação de preço de cada loja.
+Extensão gratuita para o Google Chrome que procura um livro nas lojas do Brasil, confere o preço todo dia ou toda semana e avisa com um latido quando ele cai. Mostra as promoções de livro do dia, tem indicações da equipe e dos leitores e, no dia 1 de cada mês, um relatório com a variação de preço de cada loja.
 
 ![Tela principal do FarejaLivro](docs/img/captura-1-meus-livros.png)
 
@@ -14,6 +14,9 @@ Extensão gratuita para o Google Chrome que procura um livro nas lojas do Brasil
 - **Você escolhe a edição.** O resultado mais parecido já vem marcado. É só confirmar ou trocar, para não acompanhar o e-book ou a edição errada.
 - **Confere o preço todo dia ou toda semana.** Você escolhe, na aba Lojas. Funciona sempre que o Chrome estiver aberto.
 - **Avisos configuráveis, com latido.** Quando o livro chega no seu preço-alvo, no menor preço já visto ou cai uma porcentagem que você escolhe.
+- **Rastreio da edição.** Você marca a edição uma vez; a cada conferência a extensão junta todas as ofertas dessa edição na loja (novas e usadas) e fica com a mais barata. Oferta usada leva a etiqueta "usado".
+- **Preço de verdade.** Nunca lê o valor da parcela nem o preço das vitrines de sugestão. Livro esgotado aparece como "sem oferta". Na Leitura e na Travessa, o preço é conferido na página do produto. Preço estranho aparece como "preço a confirmar" e não dispara aviso.
+- **Promoções do dia.** Promoções relâmpago de livros postadas hoje por perfis de ofertas no Bluesky. Se um livro seu entrar em promoção, você recebe um aviso. Também tem atalho para criar alerta no Promobit e ver o livro no Pelando.
 - **Indicações de livros.** Da equipe e dos leitores, filtradas pelas categorias que você segue. Dá para indicar um livro e mandar monitorar o preço de uma indicação com um clique.
 - **Relatório mensal.** O preço de cada loja no início e no fim do mês, o menor e o maior, a variação e um gráfico. Dá para salvar em PDF.
 - **Modo claro e escuro.** Pode seguir o tema do computador ou ser escolhido na mão.
@@ -36,7 +39,7 @@ O Chrome vai pedir permissão para a extensão ler aquele site. A extensão test
 
 ## Instalar
 
-**Pela Chrome Web Store:** em breve.
+**Pela Chrome Web Store:** procure por FarejaLivro na Chrome Web Store.
 
 **Direto do GitHub (1 minuto):**
 
@@ -65,12 +68,15 @@ Extensão Manifest V3, em JavaScript puro, sem bibliotecas e sem build.
 | `extension/stores.js` | Lojas padrão: endereço de busca e onde fica título, preço e link em cada uma |
 | `extension/extractor.js` | Lê busca e página de produto. Usa os seletores da loja e, se falharem, um leitor genérico (JSON-LD, metatags, preço em destaque) |
 | `extension/engine.js` | Busca, pontuação dos resultados, checagem diária, histórico e resumo do mês |
-| `extension/background.js` | Alarme de hora em hora, conferência diária ou semanal, avisos de preço com latido, número de indicações novas no ícone e aviso do relatório |
+| `extension/background.js` | Alarme de hora em hora, conferência diária ou semanal, avisos de preço e de promoção com latido, número de indicações novas no ícone e aviso do relatório |
+| `extension/promo-parser.js` | Lê os posts de ofertas do Bluesky e separa título, preço, preço antigo, loja e tipo de edição |
+| `extension/promocoes.js` / `promo-ui.js` | Aba Promoções: busca as promoções de hoje, cruza com os seus livros, banner e aviso |
 | `extension/indicacoes.js` / `ind-ui.js` | Aba Indicações: lê as indicações publicadas e envia as dos leitores para revisão |
 | `extension/config.js` / `avisos-ui.js` | Preferências de conferência e avisos |
 | `extension/offscreen.*` | Lê o HTML das lojas em segundo plano e toca o latido (o service worker não tem DOMParser nem áudio) |
-| `equipe/` | Painel da equipe (GitHub Pages): aprova indicações dos leitores e publica as da equipe |
+| `equipe/` | Painel da equipe (GitHub Pages): aprova indicações, publica as da equipe e escolhe os perfis de ofertas |
 | `supabase/schema.sql` | Estrutura e regras de segurança do banco das indicações |
+| `supabase/1.6-promocoes.sql` | Tabelas dos perfis de ofertas e das promoções escondidas (1.6) |
 | `extension/app.*` | Página principal: busca, meus livros, lojas e apoio |
 | `extension/report.*` | Relatório mensal com gráfico |
 | `extension/theme.js` | Modo claro, escuro e automático |
@@ -81,7 +87,7 @@ Quando uma loja só mostra o preço depois de carregar a página, a extensão ab
 
 Achou uma loja que parou de funcionar ou quer sugerir uma nova? Abra uma [issue](../../issues).
 
-Para ajustar uma loja padrão, edite a receita dela em `extension/stores.js`. Cada loja tem o endereço de busca (`{q}` é o termo pesquisado) e os seletores CSS do cartão do produto, do título, do preço e do link. Depois, recarregue a extensão em `chrome://extensions`.
+Para ajustar uma loja padrão, edite a receita dela em `extension/stores.js`. Cada loja tem o endereço de busca (`{q}` é o termo pesquisado) e os seletores CSS do cartão do produto, do título, do preço e do link. `strict: true` impede o leitor genérico de chutar um preço quando o seletor falha, e `confirm: true` faz o preço ser sempre conferido na página do produto. Depois, recarregue a extensão em `chrome://extensions`.
 
 ## Apoie o projeto
 
